@@ -296,6 +296,7 @@ def test_multiline_paste_keeps_one_prompt_per_line(bracketed):
     for line in ("第一行", "第二行", "第三行", "/done"):
         assert re.search(rf"› +{line}", echo), echo
     assert not re.search(r"› +›", echo), echo
+    assert not re.search(r"(?<!\x1b)\[(36|0)m", text), text  # @S-menus-014: no raw color codes
 
 
 def _paste_session(paste_lines, stuck_on):
@@ -357,3 +358,18 @@ def test_raw_bracketed_paste_markers_are_dropped_from_a_line():
     assert clean_input("\x1b[201~/done") == "/done"
     assert clean_input("a\x1b[201~") == "a"
     assert clean_input("00~ 不是標記") == "00~ 不是標記"
+
+
+# @S-menus-014
+def test_prompt_color_codes_are_marked_non_printing_for_the_line_editor(monkeypatch):
+    import builtins
+    from ant_peer_review import ui
+    seen = []
+    monkeypatch.setattr(ui, "_use_color", lambda: True)
+    monkeypatch.setattr(ui, "_line_editing", lambda: True)
+    monkeypatch.setattr(builtins, "input", lambda p: seen.append(p) or "ok")
+    assert ui.ConsoleIO().ask(ui.prompt("")) == "ok"
+    assert seen == ["\x01\x1b[36m\x02› \x01\x1b[0m\x02 "], seen
+    monkeypatch.setattr(ui, "_line_editing", lambda: False)  # piped: no line editor, no marks
+    ui.ConsoleIO().ask(ui.prompt(""))
+    assert seen[-1] == ui.prompt(""), seen

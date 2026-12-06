@@ -83,6 +83,11 @@ Feature: menus
     When  the user pastes "第一行", "第二行", "第三行" and types "/done"
     Then  the program turns the mode off before it reads, the answers are the three lines, one each, and "/done" ends the list
     And   a marker that still arrives ("\x1b[200~", "\x1b[201~") is dropped from the line it came with
+  @S-menus-014
+  Scenario: the colored prompt mark shows no raw color codes, whichever line editor Python was built with
+    Given a real terminal (POSIX) and a Python whose input() goes through GNU readline or libedit
+    When  a "›" prompt in color is read
+    Then  the terminal shows "›" with no literal "[36m" or "[0m" around it, and the color codes reach input() marked as non-printing
 ```
 
 ## Must NOT
@@ -94,3 +99,4 @@ Feature: menus
 - 2026-11-06 · +S-menus-011 input is cleaned of lone surrogates when read (user: 評估 ant peer review 又出錯了 … UnicodeEncodeError: surrogates not allowed) · decision: none -- a bug fix at the input boundary
 - 2026-12-07 · +S-menus-012 line input goes through readline so a multi-line paste is echoed one prompt per line (user: 在 > 之後貼長文(有換行)時，最後都會出現 > > > > > >) · decision: none -- a display bug fix at the input boundary
 - 2026-12-07 · +S-menus-013 a terminal stuck in bracketed-paste mode: GNU readline joined the paste and "/done" into one answer, libedit (macOS) left "00~"/"01~" in it (measured on mac256) · decision: none -- the input boundary turns the mode off and drops raw markers
+- 2026-12-07 · +S-menus-014 libedit in uv's Linux Python 3.13.15 drops ESC from the prompt, so "[36m› [0m" showed once readline was imported (S-menus-012); measured: GNU readline and that libedit honour \x01..\x02, macOS libedit prints them without color · decision: none -- color codes in the prompt are marked non-printing when a line editor reads it

@@ -5,6 +5,7 @@ All prompts go through an IO object so tests can script the answers.
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import sys
 import unicodedata
@@ -75,7 +76,7 @@ def clean_input(s: str) -> str:
     return s.replace("\x1b[200~", "").replace("\x1b[201~", "")
 
 
-def _line_editing() -> None:
+def _line_editing() -> bool:
     """On a terminal, input() goes through readline: without it the tty echoes a whole paste
     at once and each later prompt lands after it ("› › ›", S-menus-012). Not when piped."""
     if sys.stdin.isatty() and sys.stdout.isatty():
@@ -86,8 +87,10 @@ def _line_editing() -> None:
             sys.stdout.flush()
         try:
             import readline  # noqa: F401  (importing it is what hooks input())
+            return True
         except ImportError:  # Windows: the console echoes line by line already
             pass
+    return False
 
 
 class ConsoleIO:
@@ -95,7 +98,10 @@ class ConsoleIO:
         print(text, flush=True)
 
     def ask(self, prompt: str) -> str:
-        _line_editing()
+        if _line_editing():
+            # Color codes marked non-printing: some libedit builds drop a bare ESC and show
+            # "[36m" (S-menus-014); GNU readline and libedit both honour \x01..\x02.
+            prompt = re.sub(r"(\x1b\[[0-9;]*m)", "\x01\\1\x02", prompt)
         return clean_input(input(prompt))
 
     # ---- arrow-key menus (only on a real terminal) ----
