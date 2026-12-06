@@ -73,11 +73,22 @@ def clean_input(s: str) -> str:
     return s.encode("utf-8", "surrogateescape").decode("utf-8", "replace")
 
 
+def _line_editing() -> None:
+    """On a terminal, input() goes through readline: without it the tty echoes a whole paste
+    at once and each later prompt lands after it ("› › ›", S-menus-012). Not when piped."""
+    if sys.stdin.isatty() and sys.stdout.isatty():
+        try:
+            import readline  # noqa: F401  (importing it is what hooks input())
+        except ImportError:  # Windows: the console echoes line by line already
+            pass
+
+
 class ConsoleIO:
     def say(self, text: str = "") -> None:
         print(text, flush=True)
 
     def ask(self, prompt: str) -> str:
+        _line_editing()
         return clean_input(input(prompt))
 
     # ---- arrow-key menus (only on a real terminal) ----

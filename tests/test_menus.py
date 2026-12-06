@@ -237,3 +237,62 @@ def test_checkbox_enter_on_select_all_row_confirms():
     # cursor down to the "select all" row, space ticks all, Enter submits them
     io = FakeTerm(["down", "down", "space", "enter"])
     assert checkbox(io, t, "Pick", opts, [], select_all=True) == ["x", "y"]
+
+
+_PASTE_CHILD = """
+import json
+from ant_peer_review.i18n import T
+from ant_peer_review.ui import ConsoleIO, collect_lines, prompt
+got = collect_lines(ConsoleIO(), T("en"), prompt(""), lambda s: "")
+print("RESULT=" + json.dumps(got))
+"""
+
+
+# @S-menus-012
+@pytest.mark.skipif(sys.platform == "win32", reason="pty is POSIX only")
+@pytest.mark.parametrize("bracketed", [False, True])
+def test_multiline_paste_keeps_one_prompt_per_line(bracketed):
+    env = {**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[1] / "src"),
+           "TERM": "xterm-256color", "LANG": "C.UTF-8", "LC_ALL": "C.UTF-8"}
+    fd, slave = os.openpty()
+    proc = subprocess.Popen([sys.executable, "-c", _PASTE_CHILD], stdin=slave, stdout=slave,
+                            stderr=slave, env=env, start_new_session=True)
+    os.close(slave)
+    seen = b""
+
+    def read_until(marker, timeout=15):
+        nonlocal seen
+        end = time.time() + timeout
+        while marker not in seen:
+            if time.time() > end:
+                raise AssertionError(f"never saw {marker!r}; got: {seen!r}")
+            if select.select([fd], [], [], 0.1)[0]:
+                try:
+                    seen += os.read(fd, 65536)
+                except OSError:
+                    break
+
+    try:
+        read_until("› ".encode())
+        time.sleep(0.2)
+        paste = "第一行\n第二行\n第三行\n".encode()
+        # A terminal brackets a paste only when the program turned the mode on, as one would.
+        if bracketed and b"\x1b[?2004h" in seen:
+            paste = b"\x1b[200~" + paste + b"\x1b[201~"
+        os.write(fd, paste)
+        time.sleep(0.5)
+        os.write(fd, b"/done\n")
+        read_until(b"RESULT=")
+        read_until(b"]")
+    finally:
+        proc.kill()
+        proc.wait()
+        os.close(fd)
+    text = seen.decode("utf-8", "replace")
+    result = json.loads(text.split("RESULT=", 1)[1].split("\n", 1)[0].strip())
+    assert result == ["第一行", "第二行", "第三行"]
+    import re
+    echo = re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", text).split("RESULT=")[0]
+    for line in ("第一行", "第二行", "第三行", "/done"):
+        assert re.search(rf"› +{line}", echo), echo
+    assert not re.search(r"› +›", echo), echo

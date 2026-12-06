@@ -72,6 +72,11 @@ Feature: menus
     Given the terminal hands input() a line whose bytes it could not decode (lone surrogates, as Python's surrogateescape gives them)
     When  the line is read
     Then  bytes that form a valid character are put back together ("\udce4\udcb8\udcad" becomes "中") and bytes that do not become "\ufffd"; the run's intake is written
+  @S-menus-012
+  Scenario: lines pasted at a prompt each keep their own prompt mark, and stay one entry per line
+    Given a real terminal (POSIX) at a "›" prompt read line by line until "/done"
+    When  the user pastes "第一行", "第二行", "第三行" in one go, plain or wrapped in bracketed-paste markers, then types "/done"
+    Then  each line is echoed right after its own "› ", no "› › ›" piles up at the end, and the answers are the three lines, one each
 ```
 
 ## Must NOT
@@ -81,3 +86,4 @@ Feature: menus
 - 2026-10-22 · +S-menus-001..008 +N-menus-001 · decision: none -- user chose stdlib arrow menus (option B) over adding questionary/prompt_toolkit: keeps zero runtime deps and the in-list custom entry
 - 2026-10-25 · +S-menus-009..010 · decision: none -- user: the article list shows 10 a page with previous/next page
 - 2026-11-06 · +S-menus-011 input is cleaned of lone surrogates when read (user: 評估 ant peer review 又出錯了 … UnicodeEncodeError: surrogates not allowed) · decision: none -- a bug fix at the input boundary
+- 2026-12-07 · +S-menus-012 line input goes through readline so a multi-line paste is echoed one prompt per line (user: 在 > 之後貼長文(有換行)時，最後都會出現 > > > > > >) · decision: none -- a display bug fix at the input boundary
