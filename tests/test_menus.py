@@ -296,3 +296,64 @@ def test_multiline_paste_keeps_one_prompt_per_line(bracketed):
     for line in ("第一行", "第二行", "第三行", "/done"):
         assert re.search(rf"› +{line}", echo), echo
     assert not re.search(r"› +›", echo), echo
+
+
+def _paste_session(paste_lines, stuck_on):
+    """Run collect_lines on ConsoleIO in a pty that acts as a terminal: it brackets a paste while
+    bracketed-paste mode is on, and follows the program's \\e[?2004h / \\e[?2004l."""
+    env = {**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[1] / "src"),
+           "TERM": "xterm-256color", "LANG": "C.UTF-8", "LC_ALL": "C.UTF-8"}
+    fd, slave = os.openpty()
+    proc = subprocess.Popen([sys.executable, "-c", _PASTE_CHILD], stdin=slave, stdout=slave,
+                            stderr=slave, env=env, start_new_session=True)
+    os.close(slave)
+    seen = b""
+
+    def read_until(marker, timeout=15):
+        nonlocal seen
+        end = time.time() + timeout
+        while marker not in seen:
+            if time.time() > end:
+                raise AssertionError(f"never saw {marker!r}; got: {seen!r}")
+            if select.select([fd], [], [], 0.1)[0]:
+                try:
+                    seen += os.read(fd, 65536)
+                except OSError:
+                    break
+
+    def mode_on():
+        on, off = seen.rfind(b"\x1b[?2004h"), seen.rfind(b"\x1b[?2004l")
+        return stuck_on if on == off == -1 else on > off
+
+    try:
+        read_until("› ".encode())
+        time.sleep(0.2)
+        paste = "".join(f"{x}\n" for x in paste_lines).encode()
+        if mode_on():
+            paste = b"\x1b[200~" + paste + b"\x1b[201~"
+        os.write(fd, paste)
+        time.sleep(0.5)
+        os.write(fd, b"/done\n")
+        read_until(b"RESULT=", timeout=5)
+        read_until(b"]")
+    finally:
+        proc.kill()
+        proc.wait()
+        os.close(fd)
+    text = seen.decode("utf-8", "replace")
+    return json.loads(text.split("RESULT=", 1)[1].split("\n", 1)[0].strip())
+
+
+# @S-menus-013
+@pytest.mark.skipif(sys.platform == "win32", reason="pty is POSIX only")
+def test_terminal_stuck_in_bracketed_paste_sends_no_markers():
+    assert _paste_session(["第一行", "第二行", "第三行"], stuck_on=True) == ["第一行", "第二行", "第三行"]
+
+
+# @S-menus-013
+def test_raw_bracketed_paste_markers_are_dropped_from_a_line():
+    from ant_peer_review.ui import clean_input
+    assert clean_input("\x1b[200~第一行") == "第一行"
+    assert clean_input("\x1b[201~/done") == "/done"
+    assert clean_input("a\x1b[201~") == "a"
+    assert clean_input("00~ 不是標記") == "00~ 不是標記"

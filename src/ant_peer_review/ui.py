@@ -69,14 +69,21 @@ class IO(Protocol):
 def clean_input(s: str) -> str:
     """Bytes the terminal could not decode arrive as lone surrogates (surrogateescape under a
     C or UTF-8 locale): put back what forms a valid character, replace the rest with U+FFFD,
-    so a pasted text can always be written as UTF-8."""
-    return s.encode("utf-8", "surrogateescape").decode("utf-8", "replace")
+    so a pasted text can always be written as UTF-8. Raw bracketed-paste markers are dropped
+    (S-menus-013): ESC is never typed text, so nothing a user wrote is lost."""
+    s = s.encode("utf-8", "surrogateescape").decode("utf-8", "replace")
+    return s.replace("\x1b[200~", "").replace("\x1b[201~", "")
 
 
 def _line_editing() -> None:
     """On a terminal, input() goes through readline: without it the tty echoes a whole paste
     at once and each later prompt lands after it ("› › ›", S-menus-012). Not when piped."""
     if sys.stdin.isatty() and sys.stdout.isatty():
+        if sys.platform != "win32":
+            # Bracketed-paste mode off: GNU readline would join a bracketed paste into one
+            # answer, libedit would leave "00~"/"01~" in it (S-menus-013). Shells turn it on again.
+            sys.stdout.write("\x1b[?2004l")
+            sys.stdout.flush()
         try:
             import readline  # noqa: F401  (importing it is what hooks input())
         except ImportError:  # Windows: the console echoes line by line already

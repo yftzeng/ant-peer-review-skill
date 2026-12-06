@@ -77,6 +77,12 @@ Feature: menus
     Given a real terminal (POSIX) at a "›" prompt read line by line until "/done"
     When  the user pastes "第一行", "第二行", "第三行" in one go, plain or wrapped in bracketed-paste markers, then types "/done"
     Then  each line is echoed right after its own "› ", no "› › ›" piles up at the end, and the answers are the three lines, one each
+  @S-menus-013
+  Scenario: a terminal left in bracketed-paste mode sends no markers into the answers
+    Given a real terminal (POSIX) that an earlier program left in bracketed-paste mode, at a "›" prompt read line by line until "/done"
+    When  the user pastes "第一行", "第二行", "第三行" and types "/done"
+    Then  the program turns the mode off before it reads, the answers are the three lines, one each, and "/done" ends the list
+    And   a marker that still arrives ("\x1b[200~", "\x1b[201~") is dropped from the line it came with
 ```
 
 ## Must NOT
@@ -87,3 +93,4 @@ Feature: menus
 - 2026-10-25 · +S-menus-009..010 · decision: none -- user: the article list shows 10 a page with previous/next page
 - 2026-11-06 · +S-menus-011 input is cleaned of lone surrogates when read (user: 評估 ant peer review 又出錯了 … UnicodeEncodeError: surrogates not allowed) · decision: none -- a bug fix at the input boundary
 - 2026-12-07 · +S-menus-012 line input goes through readline so a multi-line paste is echoed one prompt per line (user: 在 > 之後貼長文(有換行)時，最後都會出現 > > > > > >) · decision: none -- a display bug fix at the input boundary
+- 2026-12-07 · +S-menus-013 a terminal stuck in bracketed-paste mode: GNU readline joined the paste and "/done" into one answer, libedit (macOS) left "00~"/"01~" in it (measured on mac256) · decision: none -- the input boundary turns the mode off and drops raw markers
