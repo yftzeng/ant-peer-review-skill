@@ -182,6 +182,7 @@ class MenuState:
     message: str = ""
     page_size: int = 0        # 0 = one page; else options shown this many at a time
     status: str = ""          # a line under the title, before the page number
+    select_all: bool = False  # checkbox only: a "select all" row and the a key
 
     @property
     def page(self) -> int:
@@ -196,7 +197,8 @@ class MenuState:
         return not self.page_size or i >= len(self.values) or i // self.page_size == self.page
 
     def rows(self) -> list:
-        extra = (["__custom__"] if self.custom else []) + (["__skip__"] if self.skip else [])
+        extra = ((["__all__"] if self.select_all else []) + (["__custom__"] if self.custom else [])
+                 + (["__skip__"] if self.skip else []))
         return list(self.values) + extra
 
     def handle(self, key: str):
@@ -220,6 +222,8 @@ class MenuState:
             self._toggle(self.values[i])
         elif key == "space" and self.multi and self.cursor < len(self.values):
             self._toggle(self.values[self.cursor])
+        elif self.select_all and (key.lower() == "a" or key == "space" and rows[self.cursor] == "__all__"):
+            self.chosen[:] = toggle_all(self.values, self.chosen)
         elif key.lower() == "c" and self.custom:
             return ("custom", None)
         elif key == "esc":
@@ -230,6 +234,9 @@ class MenuState:
                 return ("custom", None)
             if row == "__skip__":
                 return ("select", None)
+            if row == "__all__":
+                self.chosen[:] = toggle_all(self.values, self.chosen)
+                return None
             return ("confirm", list(self.chosen)) if self.multi else ("select", row)
         return None
 
@@ -239,6 +246,15 @@ class MenuState:
         else:
             self.chosen.append(v)
         self.chosen.sort(key=self.values.index)
+
+
+def all_chosen(values: Sequence, chosen: Sequence) -> bool:
+    return bool(values) and set(values) <= set(chosen)
+
+
+def toggle_all(values: Sequence, chosen: Sequence) -> list:
+    """Select all, or, when all are already selected, none."""
+    return [] if all_chosen(values, chosen) else list(values)
 
 
 def render_menu(st: MenuState, title: str, t: T, width: int) -> list[str]:
@@ -251,7 +267,9 @@ def render_menu(st: MenuState, title: str, t: T, width: int) -> list[str]:
         if not st.on_page(i):
             continue
         cur = i == st.cursor
-        if row == "__custom__":
+        if row == "__all__":
+            label = ("◉ " if all_chosen(st.values, st.chosen) else "◯ ") + t("ui.select_all")
+        elif row == "__custom__":
             label = "+ " + t("ui.custom")
         elif row == "__skip__":
             label = t("ui.skip")
@@ -264,6 +282,8 @@ def render_menu(st: MenuState, title: str, t: T, width: int) -> list[str]:
     hint = t("ui.keys_multi" if st.multi else "ui.keys_radio")
     if st.pages > 1:
         hint += t("ui.keys_page")
+    if st.select_all:
+        hint += t("ui.keys_all")
     if st.custom:
         hint += t("ui.keys_custom")
     lines.append(_c("2", cut(hint, width)))
@@ -407,16 +427,18 @@ def radio(io: IO, t: T, title: str, options: Sequence[tuple[str, str]],
 def checkbox(io: IO, t: T, title: str, options: Sequence[tuple[str, str]],
              selected: Sequence[str], *, min_selected: int = 0,
              validate: Callable[[list[str]], str | None] | None = None,
-             allow_custom: bool = False, page_size: int = 0, status: str = "") -> list[str]:
+             allow_custom: bool = False, page_size: int = 0, status: str = "",
+             select_all: bool = False) -> list[str]:
     """Toggle by number; empty line confirms. Keeps option order in the result.
     With allow_custom, 'c' adds a free-text option, returned as 'custom:<text>'.
+    With select_all, 'a' (or its row) selects every option, or none when all are selected.
     With page_size, options show that many at a time (Left/Right, or n/p in line mode)."""
     options = list(options)
     chosen = [v for v, _ in options if v in set(selected)]
     if _menu_capable(io):
         st = MenuState(values=[v for v, _ in options], labels=[lb for _, lb in options],
                        multi=True, cursor=0, chosen=chosen, custom=allow_custom,
-                       page_size=page_size, status=status)
+                       page_size=page_size, status=status, select_all=select_all)
         return run_menu(io, t, title, st, min_selected=min_selected, validate=validate)
     page = 0
     while True:
@@ -430,7 +452,12 @@ def checkbox(io: IO, t: T, title: str, options: Sequence[tuple[str, str]],
         for i, (val, label) in enumerate(options[lo:hi], lo + 1):
             box = "[x]" if val in chosen else "[ ]"
             io.say(f"  {i}) {box} {label}")
+        if select_all:
+            box = "[x]" if all_chosen([v for v, _ in options], chosen) else "[ ]"
+            io.say(f"  a) {box} {t('ui.select_all')}")
         hint = t("ui.toggle_custom" if allow_custom else "ui.toggle")
+        if select_all:
+            hint = t("ui.toggle_all") + " " + hint
         if pages > 1:
             hint = t("ui.toggle_page") + " " + hint
         ans = io.ask(prompt(hint)).strip()
@@ -455,7 +482,10 @@ def checkbox(io: IO, t: T, title: str, options: Sequence[tuple[str, str]],
             return chosen
         changed = False
         for tok in ans.replace(",", " ").split():
-            if tok.isdigit() and 1 <= int(tok) <= len(options):
+            if select_all and tok.lower() == "a":
+                chosen[:] = toggle_all([v for v, _ in options], chosen)
+                changed = True
+            elif tok.isdigit() and 1 <= int(tok) <= len(options):
                 val = options[int(tok) - 1][0]
                 if val in chosen:
                     chosen.remove(val)

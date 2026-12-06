@@ -23,7 +23,7 @@ from .refresh import factcheck_continue
 from .store import BACKENDS, LANGS, Config, Store
 from .ui import (END_TOKENS, IO, ConsoleIO, ask_text, checkbox, confirm, dim, info, prompt,
                  question, radio, section)
-from .workspace import PHASES, Run, create_run, list_runs, unfinished_runs
+from .workspace import PHASES, RUNNING, Run, create_run, list_runs, unfinished_runs
 
 EXIT_OK, EXIT_PAUSED, EXIT_USAGE, EXIT_INTERRUPTED = 0, 3, 2, 130
 
@@ -301,14 +301,30 @@ def finish(status: str) -> int:
 
 
 def _delete_menu(io: IO, t: T, pending: list[Run]) -> None:
-    """Pick an unfinished run, show what is in it, delete only after confirmation."""
-    rid = radio(io, t, t("run.delete_which"),
-                [(r.id, f"{r.id} ({r.first_incomplete()})") for r in pending])
-    run = next(r for r in pending if r.id == rid)
-    n = sum(1 for p in run.root.rglob("*") if p.is_file())
-    if confirm(io, t, t("run.delete_confirm", run=run.id, n=n), default=False):
-        shutil.rmtree(run.root)
-        io.say(t("run.deleted", run=run.id))
+    """Tick unfinished runs (or all of them), then delete the ticked ones after one y/N."""
+    def label(r: Run) -> str:
+        live = any(r.status(p) == RUNNING for p in PHASES)
+        return f"{r.id} ({r.first_incomplete()}{' · ' + t('run.running') if live else ''})"
+    ids = checkbox(io, t, t("run.delete_which"), [(r.id, label(r)) for r in pending], [],
+                   select_all=True, page_size=10)
+    picked = [r for r in pending if r.id in ids]
+    if not picked:
+        return
+    n = sum(1 for r in picked for p in r.root.rglob("*") if p.is_file())
+    q = t("run.delete_confirm", run=picked[0].id, n=n) if len(picked) == 1 else \
+        t("run.delete_many_confirm", k=len(picked), n=n, runs=", ".join(r.id for r in picked))
+    if not confirm(io, t, q, default=False):
+        return
+    for r in picked:
+        if r.path("state.json").is_file() and r.is_finished():   # finished elsewhere meanwhile
+            io.say(t("run.delete_skipped_finished", run=r.id))
+            continue
+        try:
+            shutil.rmtree(r.root)
+        except OSError as e:          # one run that cannot go does not keep the rest
+            io.say(t("run.delete_failed", run=r.id, error=e, path=r.root))
+        else:
+            io.say(t("run.deleted", run=r.id))
 
 
 def cmd_new(args, io: IO, store: Store, cfg: Config) -> int:

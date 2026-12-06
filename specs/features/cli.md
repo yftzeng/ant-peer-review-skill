@@ -63,8 +63,16 @@ Feature: cli
   @S-cli-010
   Scenario: an unfinished run can be deleted from the start menu, with confirmation
     Given an unfinished run "20261022-0923-run" holding only state.json
-    When  the user picks "delete an unfinished run", chooses it, sees its file count and confirms
+    When  the user picks "delete unfinished runs", ticks it in the checklist, sees its file count and confirms
     Then  the folder is gone; declining the confirmation keeps it
+
+  @S-cli-022
+  Scenario: unfinished runs are ticked one by one or all at once, then deleted after one y/N
+    Given three unfinished runs, one of them marked running, and one finished run
+    When  the user picks "delete unfinished runs", ticks "select all", unticks one run and confirms with Enter
+    Then  only the unfinished runs are listed, the running one is marked running, and the y/N question names the 2 ticked runs and their file count
+    And   "y" removes those 2 folders and keeps the others; "n" or an empty answer keeps all; ticking nothing deletes nothing
+    And   ticking "select all" when every run is ticked unticks them all
 
   @S-cli-011
   Scenario: a feed URL lets the user tick articles, and each becomes its own run
@@ -151,3 +159,4 @@ Feature: cli
 - 2026-10-25 · +S-cli-016..019 · decision: none -- user: the article list is paged with counts, sorted oldest first; after a review the user can pick more articles without the intake questions, and an article reviewed before is marked but can be re-reviewed
 - 2026-10-25 · ~S-cli-002 +S-cli-020 · decision: none -- user: audit / review / reply outputs; decide now writes them, deliver rewrites them (also for runs decided before this)
 - 2026-11-09 · +S-cli-021 · decision: none -- user feedback (I2, B4): judging needs the score and the issues only; the revision and re-review cost opus and sonnet calls, and the original could only be adopted as a manual final
+- 2026-12-07 · ~S-cli-010 +S-cli-022 · decision: none -- user: deleting unfinished runs is one checklist (tick any, or select all) behind one y/N, not separate pick-one and delete-all entries

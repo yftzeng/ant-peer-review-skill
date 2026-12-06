@@ -153,13 +153,45 @@ def test_delete_unfinished_run_from_menu(env):
     from ant_peer_review.workspace import create_run
     run = create_run(env.runs_dir, "run", models=["opus", "sonnet"], backend="fake", lang="en")
     env.save_config(__import__("ant_peer_review.store", fromlist=["Config"]).Config())
-    # menu: 1) continue run  2) delete an unfinished run  3) new ; then pick run 1, decline
-    io = ScriptedIO(["2", "1", "n"])
+    # menu: 1) continue run  2) delete unfinished runs  3) new ; then tick run 1, Enter, decline
+    io = ScriptedIO(["2", "1", "", "n"])
     cli.main([], io=io, store=env)
     assert run.root.exists() and "1 file" in io.text
-    io = ScriptedIO(["2", "1", "y"])
+    io = ScriptedIO(["2", "1", "", "y"])
     cli.main([], io=io, store=env)
     assert not run.root.exists()
+
+
+# @S-cli-022
+def test_delete_unfinished_runs_checklist_with_select_all(env):
+    from ant_peer_review.store import Config
+    from ant_peer_review.workspace import create_run
+    mk = lambda slug: create_run(env.runs_dir, slug, models=["opus", "sonnet"], backend="fake",
+                                 lang="en")
+    a, b, c, done = mk("a"), mk("b"), mk("c"), mk("done")
+    c.mark(PHASES[0], "running")
+    for ph in PHASES:
+        done.mark(ph, "done")
+    env.save_config(Config())
+    alive = lambda: [r.root.exists() for r in (a, b, c, done)]
+    # menu: 1-3) continue a, b, c  4) delete unfinished runs  5) new
+    # checklist: 1) a  2) b  3) c (running)  a) select all; tick all, untick 3, Enter
+    for answer in ("n", ""):
+        io = ScriptedIO(["4", "a", "3", "", answer])
+        cli.main([], io=io, store=env)
+        assert alive() == [True, True, True, True]
+        assert done.id not in io.text.split("Delete which")[1]
+        assert "running" in [ln for ln in io.text.splitlines() if c.id in ln and "3) [" in ln][-1]
+        assert "[y/N]" in io.text and "2 run" in io.text and "2 file" in io.text
+    io = ScriptedIO(["4", "", ""])           # nothing ticked: nothing deleted, back to the menu
+    cli.main([], io=io, store=env)
+    assert alive() == [True, True, True, True] and "[y/N]" not in io.text
+    io = ScriptedIO(["4", "a", "a", "1", "", "n"])   # select all twice = none; then tick a only
+    cli.main([], io=io, store=env)
+    assert "Delete " + a.id in io.text
+    io = ScriptedIO(["4", "a", "3", "", "y"])
+    cli.main([], io=io, store=env)
+    assert alive() == [False, False, True, True]
 
 
 # @S-cli-013
@@ -249,3 +281,54 @@ def test_editor_context_is_trusted_and_apart_from_the_piece(env, tmp_path):
     cli.main(["new", "--yes", "--backend", "fake", "--target", TEXT, "--context", str(f),
               "--no-revision"], io=NoAskIO(), store=env)
     assert read_json(list_runs(env.runs_dir)[-1].path("00-intake.json"))["context"].startswith("From a file")
+
+
+# @S-cli-022
+def test_delete_skips_a_run_that_finished_while_confirming_and_names_leftovers(env):
+    from ant_peer_review.store import Config
+    from ant_peer_review.workspace import create_run
+    from ant_peer_review import cli as cli_mod
+    a = create_run(env.runs_dir, "a", models=["opus", "sonnet"], backend="fake", lang="en")
+    b = create_run(env.runs_dir, "b", models=["opus", "sonnet"], backend="fake", lang="en")
+    b.mark(PHASES[1], "running")             # a later phase running: still labelled running
+
+    class FinishAtConfirm(ScriptedIO):
+        def ask(self, prompt):
+            if "[y/N]" in prompt:
+                for ph in PHASES:
+                    a.mark(ph, "done")
+            return super().ask(prompt)
+    io = FinishAtConfirm(["a", "", "y"])
+    real = cli_mod.shutil.rmtree
+
+    def failing(path, *k, **kw):
+        if path == b.root:
+            raise PermissionError(13, "Permission denied", "zz")
+        return real(path, *k, **kw)
+    cli_mod.shutil.rmtree = failing
+    try:
+        cli_mod._delete_menu(io, cli_mod.T("en"), [a, b])
+    finally:
+        cli_mod.shutil.rmtree = real
+    assert a.root.exists()                   # finished meanwhile: kept
+    assert "running" in [ln for ln in io.text.splitlines() if b.id in ln and "2) [" in ln][0]
+    assert str(b.root) in io.text            # the leftover path is named
+
+
+# @S-cli-022
+def test_delete_goes_on_when_another_terminal_deleted_a_ticked_run(env):
+    import shutil
+    from ant_peer_review.workspace import create_run
+    from ant_peer_review import cli as cli_mod
+    a = create_run(env.runs_dir, "a", models=["opus", "sonnet"], backend="fake", lang="en")
+    b = create_run(env.runs_dir, "b", models=["opus", "sonnet"], backend="fake", lang="en")
+
+    class OtherTerminal(ScriptedIO):
+        def ask(self, prompt):
+            if "[y/N]" in prompt:
+                (a.root / "state.json").unlink()     # half-way through the other delete
+            return super().ask(prompt)
+    io = OtherTerminal(["a", "", "y"])
+    cli_mod._delete_menu(io, cli_mod.T("en"), [a, b])
+    assert not a.root.exists() and not b.root.exists()
+    shutil.rmtree(env.runs_dir, ignore_errors=True)

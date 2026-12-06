@@ -209,3 +209,23 @@ def test_broken_utf8_in_pasted_text_is_cleaned(monkeypatch):
     monkeypatch.setattr(builtins, "input", lambda prompt="": "a\udce4\udcb8\udcad b\udcff\udcf0\udc9f")
     got = ConsoleIO().ask("? ")
     assert got == "a中 b\ufffd\ufffd" and got.encode("utf-8")
+
+
+# @S-cli-022
+def test_checkbox_select_all_row_in_menu_mode():
+    opts = [("x", "X"), ("y", "Y"), ("z", "Z")]
+    # a = select all, then the bottom "select all" row unticks all, then tick 2
+    io = FakeTerm(["a", "up", "space", "2", "enter"])
+    assert checkbox(io, t, "Pick", opts, [], select_all=True) == ["y"]
+    io = FakeTerm(["a", "1", "enter"])
+    assert checkbox(io, t, "Pick", opts, [], select_all=True) == ["y", "z"]
+    st = MenuState(values=["x", "y"], labels=["X", "Y"], multi=True, cursor=0, chosen=["x", "y"],
+                   select_all=True)
+    assert any("◉ Select all" in ln for ln in render_menu(st, "Pick", t, 80))
+    st.chosen = ["x"]
+    assert any("◯ Select all" in ln for ln in render_menu(st, "Pick", t, 80))
+
+
+# @S-cli-022
+def test_checkbox_select_all_key_ignores_case():
+    assert checkbox(FakeTerm(["A", "enter"]), t, "Pick", [("x", "X")], [], select_all=True) == ["x"]
