@@ -73,6 +73,7 @@ Feature: cli
     Then  only the unfinished runs are listed, the running one is marked running, and the y/N question names the 2 ticked runs and their file count
     And   "y" removes those 2 folders and keeps the others; "n" or an empty answer keeps all; ticking nothing deletes nothing
     And   ticking "select all" when every run is ticked unticks them all
+    And   Enter confirms the ticks wherever the cursor is, the "select all" row included
 
   @S-cli-011
   Scenario: a feed URL lets the user tick articles, and each becomes its own run
@@ -160,3 +161,4 @@ Feature: cli
 - 2026-10-25 · ~S-cli-002 +S-cli-020 · decision: none -- user: audit / review / reply outputs; decide now writes them, deliver rewrites them (also for runs decided before this)
 - 2026-11-09 · +S-cli-021 · decision: none -- user feedback (I2, B4): judging needs the score and the issues only; the revision and re-review cost opus and sonnet calls, and the original could only be adopted as a manual final
 - 2026-12-07 · ~S-cli-010 +S-cli-022 · decision: none -- user: deleting unfinished runs is one checklist (tick any, or select all) behind one y/N, not separate pick-one and delete-all entries
+- 2026-12-07 · ~S-cli-022 · decision: none -- user bug: space ticked "select all" but Enter on that row toggled it back instead of confirming

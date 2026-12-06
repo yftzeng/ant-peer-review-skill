@@ -229,3 +229,11 @@ def test_checkbox_select_all_row_in_menu_mode():
 # @S-cli-022
 def test_checkbox_select_all_key_ignores_case():
     assert checkbox(FakeTerm(["A", "enter"]), t, "Pick", [("x", "X")], [], select_all=True) == ["x"]
+
+
+# @S-cli-022
+def test_checkbox_enter_on_select_all_row_confirms():
+    opts = [("x", "X"), ("y", "Y")]
+    # cursor down to the "select all" row, space ticks all, Enter submits them
+    io = FakeTerm(["down", "down", "space", "enter"])
+    assert checkbox(io, t, "Pick", opts, [], select_all=True) == ["x", "y"]

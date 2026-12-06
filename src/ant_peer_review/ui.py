@@ -234,9 +234,6 @@ class MenuState:
                 return ("custom", None)
             if row == "__skip__":
                 return ("select", None)
-            if row == "__all__":
-                self.chosen[:] = toggle_all(self.values, self.chosen)
-                return None
             return ("confirm", list(self.chosen)) if self.multi else ("select", row)
         return None
 
