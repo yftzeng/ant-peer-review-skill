@@ -507,3 +507,82 @@ def test_pty_pastes_a_multiline_article_edits_it_then_next_and_done():
     assert b"\x1b[?2004l" in seen                # and turns bracketing off again
     assert final.count("› 第一行X") >= 1 and "› https://example.com/a" in final, final
     assert "›   " not in final and not re.search(r"›\s*第二行", final), final
+
+
+# ---- versions shown whole before a choice (S-menus-019..020) -----------------
+def _rules(text):
+    return [ln for ln in text.splitlines() if "═" in ln]
+
+
+# @S-menus-019
+def test_versions_are_shown_whole_each_fenced_by_its_rules():
+    from ant_peer_review.ui import show_versions
+    io = ScriptedIO()
+    show_versions(io, T("en"), [("A 方案", "A 全文\n第二行\n"), ("B 方案", "B 全文\n")])
+    out = io.text
+    rules = _rules(out)
+    assert len(rules) == 4, out
+    assert "A 方案" in rules[0] and "end" not in rules[0].lower()
+    assert "A 方案" in rules[1] and "end" in rules[1].lower()
+    assert "B 方案" in rules[2] and "B 方案" in rules[3] and "end" in rules[3].lower()
+    pos = [out.index(s) for s in (rules[0], "A 全文", "第二行", rules[1], rules[2], "B 全文", rules[3])]
+    assert pos == sorted(pos), out
+
+
+class _PagerTerm(FakeTerm):
+    def __init__(self, rows=24):
+        super().__init__([])
+        self._rows = rows
+
+    def rows(self):
+        return self._rows
+
+
+# @S-menus-020
+def test_a_version_taller_than_the_terminal_goes_through_the_pager(monkeypatch):
+    from ant_peer_review import ui
+    paged = []
+    monkeypatch.setattr(ui, "_page", lambda text: paged.append(text) or True)
+    io = _PagerTerm(rows=24)
+    long = "\n".join(f"第 {i} 行" for i in range(100))
+    ui.show_versions(io, T("en"), [("A 方案", long), ("B 方案", "B 全文")])
+    assert len(paged) == 1, paged
+    assert "第 0 行" in paged[0] and "第 99 行" in paged[0] and "B 全文" not in paged[0]
+    assert len(_rules(paged[0])) == 2 and "q" in paged[0].splitlines()[-1]
+    shown = "\n".join(io.out)
+    assert "第 50 行" not in shown and "B 全文" in shown and len(_rules(shown)) == 2
+
+
+# @S-menus-020
+def test_when_the_pager_cannot_start_the_version_is_printed(monkeypatch):
+    from ant_peer_review import ui
+    monkeypatch.setattr(ui, "_page", lambda text: False)
+    io = _PagerTerm(rows=24)
+    long = "\n".join(f"第 {i} 行" for i in range(100))
+    ui.show_versions(io, T("en"), [("A 方案", long)])
+    shown = "\n".join(io.out)
+    assert "第 99 行" in shown and len(_rules(shown)) == 2
+
+
+# @S-menus-020
+def test_page_runs_the_pager_and_reports_one_that_is_missing(monkeypatch, tmp_path):
+    from ant_peer_review import ui
+    out = tmp_path / "paged.txt"
+    monkeypatch.setenv("PAGER", f"sh -c 'cat > {out}'")
+    assert ui._page("第一行\n第二行") is True
+    assert out.read_text(encoding="utf-8").startswith("第一行\n第二行")
+    monkeypatch.setenv("PAGER", str(tmp_path / "no-such-pager"))
+    assert ui._page("x") is False
+
+
+# @S-menus-021
+def test_the_pager_is_told_the_text_is_utf8(monkeypatch, tmp_path):
+    from ant_peer_review import ui
+    out = tmp_path / "env.txt"
+    monkeypatch.setenv("PAGER", f"sh -c 'echo \"$LESSCHARSET\" > {out}; cat > /dev/null'")
+    monkeypatch.delenv("LESSCHARSET", raising=False)
+    assert ui._page("═ 中文") is True
+    assert out.read_text().strip() == "utf-8"
+    monkeypatch.setenv("LESSCHARSET", "latin1")
+    ui._page("x")
+    assert out.read_text().strip() == "latin1"

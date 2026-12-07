@@ -106,6 +106,12 @@ Feature: decision
     When  "decide --rule pr_landmine=dismissed" runs
     Then  the red line is "dismissed" with human_ruling, the grade follows the score again, and the new report and
           review.md show it as dismissed by a human ruling, not "CONFIRMED" or a veto
+  @S-decision-016
+  Scenario: the plan choice shows every plan in full, with its path, before asking
+    Given plans A and B exist
+    When  the editor is asked which plan to adopt
+    Then  the full texts of A.md and B.md are on screen first, each fenced by its rules (S-menus-019), and each option names its file
+    And   decide with --choice, or non-interactive, prints neither text
 ```
 
 ## Must NOT
@@ -121,3 +127,4 @@ Feature: decision
 - 2026-11-06 · +S-decision-014 a share run's hint names no plan choice (user: <A|B|manual> 是什麼？ …; 修正) · decision: none -- the hint only; decide already ignored --choice for a share run
 - 2026-11-09 · +S-decision-015 · decision: none -- user feedback (B3, run 9170): a dismissed ruling was recorded but ignored, because a ruling applied only to needs_ruling; the report still said confirmed and fail
 - 2026-11-09 · ~S-decision-007 · decision: none -- with S-review-panel-029 an unsupported claim no reviewer flags is advisory and asks no ruling; the ruling example now has a low-severity flag
+- 2026-12-07 · +S-decision-016 (user: 評估 ant-peer 出現如下選項時，應該要先把兩個版本的全文都列出，版本間要有明顯區隔，否則使用者不會知道這兩版本長什麼樣，無法選，同時看 ant-pr 是否也有類似問題) · decision: none -- the menu named only the plans and their paths; B, the deep rewrite, not even a diff

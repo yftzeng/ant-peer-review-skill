@@ -197,3 +197,27 @@ def test_human_ruling_overrides_a_confirmed_red_line(tmp_path):
     from ant_peer_review.i18n import T
     review = render_review(run, cons, T("en"), TH, None)
     assert "| Dismissed |" in review and "veto: —" in review and "**Pass**" in review
+
+
+# @S-decision-016
+def test_plan_choice_shows_each_plan_in_full_with_its_path_first(tmp_path):
+    run, store = setup(tmp_path)
+    write_text_atomic(run.path("07-revision/A.md"), "A text\nA second line\n")
+    write_text_atomic(run.path("07-revision/B.md"), "B text\nB second line\n")
+    io = ScriptedIO(["2"])
+    decide(run, store, io)
+    out = io.text
+    ask = out.index("Adopt which version")
+    for s in ("A text", "A second line", "B text", "B second line"):
+        assert out.index(s) < ask, out
+    assert sum("═" in ln for ln in out[:ask].splitlines()) == 4, out
+    menu = out[ask:]
+    assert "07-revision/A.md" in menu and "07-revision/B.md" in menu, menu
+
+
+# @S-decision-016
+def test_plan_given_by_argument_prints_no_plan_text(tmp_path):
+    run, store = setup(tmp_path)
+    io = ScriptedIO([])
+    decide(run, store, io, choice="A")
+    assert "A text" not in io.text and "B text" not in io.text and "═" not in io.text

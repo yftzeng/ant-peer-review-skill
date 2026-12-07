@@ -109,6 +109,22 @@ Feature: menus
     Given the content editor running in a pty that brackets a paste
     When  "第一行\n\n第二行" is pasted, Up and a typed "X" edit it, "/next" is typed, then "https://example.com/a" and "/done"
     Then  the answers are "第一行X\n\n第二行" and "https://example.com/a"; the screen shows exactly two "›" marks
+  @S-menus-019
+  Scenario: versions to choose between are shown in full first, each fenced by its own rules
+    Given versions "A 方案" with text "A 全文" and "B 方案" with text "B 全文"
+    When  they are shown before a choice
+    Then  each version is printed whole, opened by a rule of "═" naming it and closed by a rule naming its end, A before B
+  @S-menus-020
+  Scenario: a version taller than the terminal goes through the pager, one version at a time
+    Given a real terminal 24 rows tall and a version of 100 lines
+    When  it is shown before a choice
+    Then  the pager receives that version alone, with its opening and closing rules and a hint that q goes back
+    And   a version that fits is printed, and when the pager cannot start the version is printed instead
+  @S-menus-021
+  Scenario: the pager is told the text is UTF-8
+    Given a terminal whose locale names no character set
+    When  a version is paged
+    Then  the pager runs with LESSCHARSET=utf-8, so "═" and Chinese show as text, not "<E2><95><90>"; a LESSCHARSET the user set is kept
 ```
 
 ## Must NOT
@@ -123,3 +139,5 @@ Feature: menus
 - 2026-12-07 · +S-menus-013 a terminal stuck in bracketed-paste mode: GNU readline joined the paste and "/done" into one answer, libedit (macOS) left "00~"/"01~" in it (measured on mac256) · decision: none -- the input boundary turns the mode off and drops raw markers
 - 2026-12-07 · +S-menus-014 libedit in uv's Linux Python 3.13.15 drops ESC from the prompt, so "[36m› [0m" showed once readline was imported (S-menus-012); measured: GNU readline and that libedit honour \x01..\x02, macOS libedit prints them without color · decision: none -- color codes in the prompt are marked non-printing when a line editor reads it
 - 2026-12-07 · +S-menus-015..018 +N-menus-002 ported from ant-pr-review S-menus-015..018: a multi-line content editor, one "›" per article, arrow keys edit the whole article, /next for the next, /done to end (user: 同樣的問題也修給 ant-peer-review-skill) · decision: none -- the same stdlib terminal code as the menus; prompt_toolkit lost for the dependency it adds
+- 2026-12-07 · +S-menus-019..020 (user: 評估 ant-peer 出現如下選項時，應該要先把兩個版本的全文都列出，版本間要有明顯區隔，否則使用者不會知道這兩版本長什麼樣，無法選，同時看 ant-pr 是否也有類似問題) · decision: none -- one helper shows the texts; the pager is $PAGER or less -R, already on every terminal that has the menus
+- 2026-12-07 · +S-menus-021 · decision: none -- walking S-menus-020 in a pty without LANG, less showed every "═" and Chinese character as "<E2><95><90>"

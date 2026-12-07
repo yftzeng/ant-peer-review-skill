@@ -8,7 +8,7 @@ from datetime import datetime
 from .i18n import T
 from .jsonio import append_jsonl, read_json, read_jsonl, write_json, write_text_atomic
 from .store import Store
-from .ui import IO, checkbox, confirm, radio, section
+from .ui import IO, checkbox, confirm, radio, section, show_versions
 from .workspace import Run
 
 STYLE_CATEGORIES = {"term", "banned_word", "name"}
@@ -240,6 +240,8 @@ def run_decision(io: IO | None, run: Run, store: Store, *, models: list[str], la
         if io is None:
             raise ValueError("--choice is required in non-interactive mode")
         opts = [(p, t(f"decide.plan.{p}")) for p in plans] + [("manual", t("decide.plan.manual"))]
+        show_versions(io, t, [(lb, run.path(f"07-revision/{p}.md").read_text(encoding="utf-8"))
+                              for p, lb in opts if p in plans])   # S-decision-016
         choice = radio(io, t, t("decide.choose"), opts, default=plans[-1] if plans else "manual")
         if choice == "manual" and manual_path is None:
             manual_path = io.ask(t("decide.manual_path") + " ").strip() or None

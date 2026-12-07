@@ -489,5 +489,7 @@
   "intake.source_status.stopped": "Stopped; no run was created.",
   "report.source_status": "Source status",
   "report.source_status.confidential": "confidential: do not share or cite it until it is public",
-  "ui.editor_keys": "↑↓←→ edit · Enter new line · /next next item · /done finish"
+  "ui.editor_keys": "↑↓←→ edit · Enter new line · /next next item · /done finish",
+  "ui.version.end": "end of {name}",
+  "ui.version.pager_hint": "(q goes back to the choice)"
 }

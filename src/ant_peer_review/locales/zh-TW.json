@@ -489,5 +489,7 @@
   "intake.source_status.stopped": "已停止，沒有建立任何執行。",
   "report.source_status": "來源狀態",
   "report.source_status.confidential": "保密：公開前請勿轉傳或引用",
-  "ui.editor_keys": "↑↓←→ 編輯 · Enter 換行 · /next 下一則 · /done 結束"
+  "ui.editor_keys": "↑↓←→ 編輯 · Enter 換行 · /next 下一則 · /done 結束",
+  "ui.version.end": "{name} 結束",
+  "ui.version.pager_hint": "(按 q 回到選單)"
 }

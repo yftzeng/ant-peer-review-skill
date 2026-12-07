@@ -525,6 +525,39 @@ class ScriptedIO:
         return "\n".join(self.out)
 
 
+# ---- versions shown whole before a choice (S-menus-019..020) ------------------
+def _page(text: str) -> bool:
+    """Show text in $PAGER (default less -R). False when no pager could start."""
+    import shlex
+    import subprocess
+    cmd = shlex.split(os.environ.get("PAGER") or "less -R")
+    try:
+        env = {"LESSCHARSET": "utf-8", **os.environ}   # S-menus-021: we send UTF-8
+        subprocess.run(cmd, input=text.encode("utf-8"), env=env, check=False)
+    except (OSError, ValueError):
+        return False
+    return True
+
+
+def _screen_lines(text: str, cols: int) -> int:
+    return sum(max(1, -(-disp_width(ln) // max(1, cols))) for ln in text.splitlines())
+
+
+def show_versions(io: IO, t: T, versions: Sequence[tuple[str, str]]) -> None:
+    """Every version in full before a choice, each between its own "═" rules. On a real
+    terminal a version taller than the screen goes through the pager, one at a time."""
+    for name, body in versions:
+        head = _c("1;35", f"{'═' * 12} {name} {'═' * 12}")
+        tail = _c("1;35", f"{'═' * 12} {t('ui.version.end', name=name)} {'═' * 12}")
+        block = f"{head}\n\n{body.strip(chr(10))}\n\n{tail}"
+        rows = getattr(io, "rows", None)
+        if _menu_capable(io) and rows and \
+                _screen_lines(block, io.columns()) > rows() - 2 and \
+                _page(block + "\n" + dim(t("ui.version.pager_hint"))):
+            continue
+        io.say("\n" + block)
+
+
 def radio(io: IO, t: T, title: str, options: Sequence[tuple[str, str]],
           *, default: str | None = None, allow_custom: bool = False,
           allow_skip: bool = False) -> str | None:
