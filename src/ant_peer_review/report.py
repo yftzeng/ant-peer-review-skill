@@ -8,6 +8,7 @@ from .factcheck import read_ledger, snapshot
 from .i18n import T
 from .intake import LAYER_KEYS, audience_label, normalize_audience
 from .jsonio import read_json, write_json, write_text_atomic
+from .tidy import tidy
 from .workspace import Run
 
 FIVE = ("anchor", "observation", "standard", "why_it_matters", "action")
@@ -429,6 +430,6 @@ def write_report(run: Run, cons: dict, *, lang: str, changelog: list[str] | None
             "red_lines": {k: v["status"] for k, v in cons["red_lines"].items()},
             "scores": {k: v["mean"] for k, v in cons["scores"].items()},
             "lint": problems}
-    write_text_atomic(run.path(f"06-report.v{version}.md"), md)
+    write_text_atomic(run.path(f"06-report.v{version}.md"), tidy(md))  # S-writing-gate-022
     write_json(run.path(f"06-report.v{version}.json"), meta)
     return meta

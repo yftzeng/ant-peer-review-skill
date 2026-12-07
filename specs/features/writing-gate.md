@@ -176,6 +176,24 @@ Feature: writing gate
     When  the rule check runs
     Then  each is a strong tell "apology_trap"
     And   "我們會向前看下一季的數字" and quoted words are not, and the edit is told to own the act instead
+  @S-writing-gate-022
+  Scenario: an evaluation report is written without full-width parentheses or dashes
+    Given report text "警示（不否決）", "| 嚴重事實錯誤（幻覺） |", "分享（Share）— 別人的文章", "2020–2025 年", "| — |", "▋重點", "（ 說明 ）、（甲）（乙）"
+          and protected text "「原文（括號）——引述」", "`a（b）`", a fenced code block and "https://x.example/a(b)"
+    When  the report, the review, the readers' view or the share analysis is written
+    Then  the text reads "警示 (不否決)", "| 嚴重事實錯誤 (幻覺) |", "分享 (Share)，別人的文章", "2020-2025 年", "| - |", "重點", "(說明)、(甲)(乙)":
+          one half-width space outside a parenthesis, none inside it, none next to a line edge, a full-width mark, an opening or closing bracket or Markdown emphasis
+    And   a dash between digits becomes "-", a dash that is a whole cell or line becomes "-", a dash at a line's start or end goes, any other becomes "，" next to Chinese and ", " otherwise
+    And   the protected text is unchanged, and so are the user's article, its revisions (A, B), the posts and replies (their punctuation style is S-writing-gate-016's) and the checks files, which quote what they found
+  @S-writing-gate-023
+  Scenario: interface and report labels carry no full-width parentheses or dashes
+    When  every string of the en, zh-TW and zh-CN locales is read
+    Then  none holds "（", "）", "—", "–" or "―" outside a quote, and the tidied form of each string is the string itself
+  @S-writing-gate-024
+  Scenario: every free-text field is asked for in plain words, with half-width parentheses
+    When  the system prompt of any review, debate, merge, rubric, fact-check, summary or share-analysis call is built
+    Then  it asks for no stock phrases or filler openers, no dashes, no contrast against a claim nobody made, no triad unless there are three real items, no rhetorical questions,
+          and parentheses written half-width with one space outside them in Chinese; text quoted or rewritten from the article keeps the article's punctuation
 ```
 
 ## Must NOT
@@ -202,3 +220,4 @@ Feature: writing gate
 - 2026-11-06 · ~S-writing-gate-011 ~S-writing-gate-014 · decision: none -- vault-particles rerun: "同一個專案裡剛好有兩個對照。" and "要看這一步出錯時多快會被發現，不是看點子聰不聰明" passed; user: 按你建議
 - 2026-11-06 · ~S-writing-gate-011 · decision: none -- vault-particles rerun headline "AI 能不能即興，要看錯了多快會被發現，不是點子多聰明" passed; user: 按你建議
 - 2026-11-10 · +S-writing-gate-021 · decision: none -- from the user's own notes on apology statements: replies that answer criticism pick these up; clearing ourselves ("nothing was compromised") is left out, since a share post may report it as the article's fact
+- 2026-12-07 · +S-writing-gate-022..024 evaluation reports, labels and prompts lose the AI tells a rule can fix: full-width parentheses become half-width with one space outside, dashes go (user: 評估 ant-pr , ant-per 輸出應該要去 AI 味，包括 （ ）這大寫的，然後多留 1 space; chose rule fix-up plus prompt rules, one space outside only, other full-width marks kept) · decision: none -- the same fix-up as ant-pr-review S-review-matrix-037..039; the judge and rewrite stay for posts and replies only: 2-4 more model calls a run

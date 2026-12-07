@@ -13,6 +13,7 @@ from .gate import (EDIT_RULES, _scan_view, autofix, checks_md, judge, judge_mode
                    rule_check, run_gate, with_header)
 from .i18n import T
 from .jsonio import read_json, write_text_atomic
+from .tidy import tidy
 from .report import cell, latest_version, process_section, unreviewed_lines
 from .schemas import STR, arr, obj
 from .workspace import Run
@@ -89,7 +90,7 @@ def summarize(backend: Backend, model: str, cons: dict, lang: str) -> dict | Non
     system = ("You summarise a finished editorial review for the editor. Use only the data "
               "given. Each key point cites the finding ids it rests on. Write in "
               f"{prompts.LANG_NAMES.get(lang, lang)}. Summary: at most 4 sentences. "
-              "Key points: at most 6, most important first.")
+              "Key points: at most 6, most important first.\n" + prompts.PLAIN_RULES)
     try:
         res = backend.run(model, task="summary", system=system, effort="medium", timeout=300,
                           prompt=json.dumps(_digest(cons), ensure_ascii=False),
@@ -384,7 +385,8 @@ def deliver(run: Run, backend: Backend, models: list[str], lang: str, thresholds
     intake = read_json(run.path("00-intake.json"))
     writer = models[0]
     summary = summarize(backend, writer, cons, lang)
-    write_text_atomic(run.path("review.md"), render_review(run, cons, t, thresholds, summary))
+    write_text_atomic(run.path("review.md"),  # S-writing-gate-022
+                      tidy(render_review(run, cons, t, thresholds, summary)))
     say(t("deliver.review", path=str(run.path("review.md"))))
     out = {"review": "review.md", "replies": [], "gate_failed": {}}
     if intake.get("purpose") == "share":
