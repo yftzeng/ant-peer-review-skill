@@ -29,7 +29,7 @@
   "intake.purpose": "Purpose:",
   "intake.purpose.audit": "Audit — your draft → review notes and a revised version",
   "intake.purpose.drafting": "Drafting — your materials → a new article",
-  "intake.targets_help": "Enter targets, one per line: a URL (https://example.com/post), a folder or file path (./drafts), or paste text. Finish with /done on its own line, or press Enter twice.",
+  "intake.targets_help": "Enter targets, one item at a time: a URL (https://example.com/post), a folder or file path (./drafts), or paste an article — many lines are fine, and the arrow keys edit all of it. Type /next on its own line for the next item, /done to finish.",
   "intake.ack.url": "✓ URL #{n}",
   "intake.ack.path": "✓ path #{n}",
   "intake.ack.text": "✓ text #{n}",
@@ -488,5 +488,6 @@
   "intake.source_status.permitted.yes": "Yes, in writing",
   "intake.source_status.stopped": "Stopped; no run was created.",
   "report.source_status": "Source status",
-  "report.source_status.confidential": "confidential: do not share or cite it until it is public"
+  "report.source_status.confidential": "confidential: do not share or cite it until it is public",
+  "ui.editor_keys": "↑↓←→ edit · Enter new line · /next next item · /done finish"
 }

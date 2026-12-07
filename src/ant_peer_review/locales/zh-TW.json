@@ -29,7 +29,7 @@
   "intake.purpose": "目的：",
   "intake.purpose.audit": "審核（Audit）— 你的稿子 → 審查意見與修訂版",
   "intake.purpose.drafting": "撰寫（Drafting）— 你的素材 → 一篇新文章",
-  "intake.targets_help": "請逐行輸入目標：網址（https://example.com/post）、資料夾或檔案路徑（./drafts），或直接貼上文字。單獨一行輸入 /done，或連按兩次 Enter 結束。",
+  "intake.targets_help": "請一則一則輸入要評估的內容：網址（https://example.com/post）、資料夾或檔案路徑（./drafts），或直接貼上文章——可以多行，方向鍵可編輯全文。單獨一行輸入 /next 換下一則，/done 結束。",
   "intake.ack.url": "✓ 網址 #{n}",
   "intake.ack.path": "✓ 路徑 #{n}",
   "intake.ack.text": "✓ 文字 #{n}",
@@ -488,5 +488,6 @@
   "intake.source_status.permitted.yes": "有，而且有書面同意",
   "intake.source_status.stopped": "已停止，沒有建立任何執行。",
   "report.source_status": "來源狀態",
-  "report.source_status.confidential": "保密：公開前請勿轉傳或引用"
+  "report.source_status.confidential": "保密：公開前請勿轉傳或引用",
+  "ui.editor_keys": "↑↓←→ 編輯 · Enter 換行 · /next 下一則 · /done 結束"
 }

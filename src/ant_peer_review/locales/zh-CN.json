@@ -29,7 +29,7 @@
   "intake.purpose": "目的：",
   "intake.purpose.audit": "审核（Audit）— 你的稿子 → 审查意见与修订版",
   "intake.purpose.drafting": "撰写（Drafting）— 你的素材 → 一篇新文章",
-  "intake.targets_help": "请逐行输入目标：网址（https://example.com/post）、文件夹或文件路径（./drafts），或直接粘贴文字。单独一行输入 /done，或连按两次 Enter 结束。",
+  "intake.targets_help": "请逐条输入要评估的内容：网址（https://example.com/post）、文件夹或文件路径（./drafts），或直接粘贴文章——可以多行，方向键可编辑全文。单独一行输入 /next 换下一条，/done 结束。",
   "intake.ack.url": "✓ 网址 #{n}",
   "intake.ack.path": "✓ 路径 #{n}",
   "intake.ack.text": "✓ 文字 #{n}",
@@ -488,5 +488,6 @@
   "intake.source_status.permitted.yes": "有，而且有书面同意",
   "intake.source_status.stopped": "已停止，没有创建任何运行。",
   "report.source_status": "来源状态",
-  "report.source_status.confidential": "保密：公开前请勿转发或引用"
+  "report.source_status.confidential": "保密：公开前请勿转发或引用",
+  "ui.editor_keys": "↑↓←→ 编辑 · Enter 换行 · /next 下一条 · /done 结束"
 }

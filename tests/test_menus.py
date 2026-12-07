@@ -1,4 +1,5 @@
 import json
+import re
 import os
 import select
 import subprocess
@@ -373,3 +374,136 @@ def test_prompt_color_codes_are_marked_non_printing_for_the_line_editor(monkeypa
     monkeypatch.setattr(ui, "_line_editing", lambda: False)  # piped: no line editor, no marks
     ui.ConsoleIO().ask(ui.prompt(""))
     assert seen[-1] == ui.prompt(""), seen
+
+
+# ---- the content editor: one "›" per article (S-menus-015..018) -------------
+class FakeEditTerm(FakeTerm):
+    """FakeTerm whose editor keys are the same scripted key tokens."""
+
+    def read_edit_key(self):
+        return self.read_key()
+
+
+def _typed(s):
+    return ["enter" if ch == "\n" else ch for ch in s]
+
+
+def _articles(keys):
+    from ant_peer_review.ui import collect_articles
+    io = FakeEditTerm(keys)
+    return collect_articles(io, t), io
+
+
+# @S-menus-015 @N-menus-002
+def test_an_article_has_one_prompt_mark_however_many_lines():
+    from ant_peer_review.ui import ArticleBuffer, render_article
+    got, io = _articles(_typed("第一行\n\n第二行\n第三行\n/done\n"))
+    assert got == ["第一行\n\n第二行\n第三行"]
+    marks = [x for x in io.out if x.lstrip().startswith("›")]
+    assert len(marks) == 1 and marks[0].endswith("第一行"), io.out
+    assert "  第二行" in io.out and "  第三行" in io.out, io.out
+    buf = ArticleBuffer()
+    buf.insert("第一行\n\n第二行")
+    rows, _, _ = render_article(buf, 40, 24)
+    assert rows[0].startswith("› ") and all("›" not in r for r in rows[1:]), rows
+
+
+# @S-menus-016
+def test_arrow_keys_edit_anywhere_in_the_article():
+    keys = _typed("第一行\n第二行") + ["up", "left", "X", "down", "end", "Y",
+                                       "down", "up", "up", "up"] + _typed("\n/done\n")
+    got, _ = _articles(keys)
+    # after Y: Down on the last line stays; Up lands on line 1, Up on line 1 stays; the
+    # Enter there opens the line "/done" is typed on, and that line leaves with it
+    assert got == ["第一X行\n第二行Y"], got
+    from ant_peer_review.ui import ArticleBuffer
+    b = ArticleBuffer()
+    b.insert("第一行\n第二行")
+    for k in ("up", "left", "X", "down", "end", "Y", "down", "down"):
+        b.key(k)
+    assert b.text() == "第一X行\n第二行Y" and b.row == 1
+    b.key("up"); b.key("up")
+    assert b.row == 0
+    b.key("down"); b.key("home"); b.key("backspace")
+    assert b.text() == "第一X行第二行Y" and (b.row, b.col) == (0, 4)
+
+
+# @S-menus-017
+def test_next_opens_the_next_article_and_done_ends():
+    got, io = _articles(_typed("第一篇\n第一篇第二行\n/next\n第二篇\n/done\n"))
+    assert got == ["第一篇\n第一篇第二行", "第二篇"]
+    marks = [x for x in io.out if x.lstrip().startswith("›")]
+    assert len(marks) == 2, io.out
+    assert not any("/next" in x or "/done" in x for x in io.out if "›" in x or x.startswith("  "))
+
+
+# @S-menus-017
+def test_pasted_done_is_text_ctrl_d_ends_esc_changes_nothing():
+    keys = ["paste_start"] + _typed("一\n/done\n/next\n二") + ["paste_end", "esc"] + _typed("\n/done\n")
+    got, _ = _articles(keys)
+    assert got == ["一\n/done\n/next\n二"]
+    got, _ = _articles(_typed("只有一篇"))           # EOF (Ctrl-D) after the text
+    assert got == ["只有一篇"]
+    got, _ = _articles(_typed("/next\n/done\n"))     # nothing entered: no empty article
+    assert got == []
+
+
+_EDITOR_CHILD = """
+import json
+import re
+from ant_peer_review.i18n import T
+from ant_peer_review.ui import ConsoleIO, collect_articles
+got = collect_articles(ConsoleIO(), T("en"))
+print("RESULT=" + json.dumps(got, ensure_ascii=False))
+"""
+
+
+# @S-menus-018
+@pytest.mark.skipif(sys.platform == "win32", reason="pty is POSIX only")
+def test_pty_pastes_a_multiline_article_edits_it_then_next_and_done():
+    env = {**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[1] / "src"),
+           "TERM": "xterm-256color", "LANG": "C.UTF-8", "LC_ALL": "C.UTF-8"}
+    env.pop("ANT_PEER_REVIEW_PLAIN", None)
+    fd, slave = os.openpty()
+    proc = subprocess.Popen([sys.executable, "-c", _EDITOR_CHILD], stdin=slave, stdout=slave,
+                            stderr=slave, env=env, start_new_session=True)
+    os.close(slave)
+    seen = b""
+
+    def read_until(marker, timeout=15):
+        nonlocal seen
+        end = time.time() + timeout
+        while marker not in seen:
+            if time.time() > end:
+                raise AssertionError(f"never saw {marker!r}; got: {seen!r}")
+            if select.select([fd], [], [], 0.1)[0]:
+                try:
+                    seen += os.read(fd, 65536)
+                except OSError:
+                    break
+
+    try:
+        read_until(b"\x1b[?2004h")             # the editor asks the terminal to bracket pastes
+        time.sleep(0.2)
+        os.write(fd, b"\x1b[200~" + "第一行\r\r第二行".encode() + b"\x1b[201~")
+        time.sleep(0.3)
+        for k in (b"\x1b[A", b"\x1b[A", b"\x1b[F", "X".encode(), b"\x1b[B", b"\x1b[B"):
+            os.write(fd, k)
+            time.sleep(0.1)
+        os.write(fd, b"\r/next\r")
+        time.sleep(0.3)
+        os.write(fd, b"https://example.com/a\r/done\r")
+        read_until(b"RESULT=")
+        read_until(b"]")
+    finally:
+        proc.kill()
+        proc.wait()
+        os.close(fd)
+    text = seen.decode("utf-8", "replace")
+    result = json.loads(text.split("RESULT=", 1)[1].split("\n", 1)[0].strip())
+    assert result == ["第一行X\n\n第二行", "https://example.com/a"], result
+    # What stays on screen after each article: its lines, one "›" at its head.
+    final = re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", text.split("RESULT=")[0])
+    assert b"\x1b[?2004l" in seen                # and turns bracketing off again
+    assert final.count("› 第一行X") >= 1 and "› https://example.com/a" in final, final
+    assert "›   " not in final and not re.search(r"›\s*第二行", final), final

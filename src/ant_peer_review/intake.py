@@ -5,7 +5,7 @@ import re
 from pathlib import Path
 
 from .i18n import T
-from .ui import IO, END_TOKENS, checkbox, dim, prompt, question, radio, section
+from .ui import IO, checkbox, collect_articles, dim, question, radio, section
 
 PURPOSES = ["audit", "drafting", "share"]
 
@@ -90,33 +90,29 @@ def ask_purpose(io: IO, t: T) -> str:
                  [(p, t(f"intake.purpose.{p}")) for p in PURPOSES], default="audit")
 
 
+def entry_targets(text: str) -> list[dict]:
+    """S-intake-017: an entry of URLs and paths only is one target per line; any other entry,
+    a pasted article, is one text target, empty lines and URL lines kept inside it."""
+    lines = [x.strip() for x in text.split("\n") if x.strip()]
+    found = [classify_target(x) for x in lines]
+    if found and all(x["kind"] != "text" for x in found):
+        return found
+    return [{"kind": "text", "value": text}] if lines else []
+
+
 def collect_targets(io: IO, t: T) -> list[dict]:
+    """An article at a time: "/next" for the next, "/done" to end (S-menus-015..017); Ctrl-D
+    with nothing entered ends the intake (EOFError)."""
     while True:
         io.say(question(t("intake.targets_help")))
         targets: list[dict] = []
-        empty_run = 0
-        while True:
-            try:
-                line = io.ask(prompt("").rstrip() + " ")
-            except EOFError:
-                if not targets:
-                    raise  # input ended with nothing entered: asking again would never end
-                break
-            s = line.strip()
-            if s in END_TOKENS:
-                break
-            if not s:
-                empty_run += 1
-                if empty_run >= 2:
-                    break
-                continue
-            empty_run = 0
-            tgt = classify_target(s)
-            if tgt["kind"] == "text" and targets and targets[-1]["kind"] == "text":
-                targets[-1]["value"] += "\n" + s          # same pasted block
-                continue
-            targets.append(tgt)
-            io.say(dim(t(f"intake.ack.{tgt['kind']}", n=len(targets))))
+
+        def take(text: str) -> None:
+            for tgt in entry_targets(text):
+                targets.append(tgt)
+                io.say(dim(t(f"intake.ack.{tgt['kind']}", n=len(targets))))
+
+        collect_articles(io, t, take)
         if targets:
             return targets
         io.say(t("intake.need_target"))

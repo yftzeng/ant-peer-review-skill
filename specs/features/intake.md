@@ -13,19 +13,24 @@ Feature: intake
   @S-intake-001
   Scenario: targets are classified and echoed until /done
     Given an existing folder "notes"
-    When  the user enters "https://example.com/a", "notes", "Some pasted text" and "/done"
+    When  the user enters "https://example.com/a", "/next", "notes", "/next", "Some pasted text" and "/done"
     Then  the targets are a url, a path and a text, each echoed with its number
 
   @S-intake-002
-  Scenario: two empty lines or Ctrl-D also end the list
-    When  the user enters "https://example.com/a", "", ""
-    Then  the list ends with one target
+  Scenario: Ctrl-D also ends the list; empty lines do not
+    When  the user enters "https://example.com/a", "", "", "/done"
+    Then  the list ends with one target, at "/done" and not before
     And   entering "https://example.com/a" then end-of-file also ends with one target
 
   @S-intake-003
-  Scenario: consecutive text lines become one text target
-    When  the user enters "Line one" and "Line two" and "/done"
-    Then  there is one text target "Line one\nLine two"
+  Scenario: the lines of one entry become one text target, empty lines kept
+    When  the user enters "", "Line one", "Line two", "", "Line three", "" and "/done"
+    Then  there is one text target "Line one\nLine two\n\nLine three"
+
+  @S-intake-017
+  Scenario: an entry of URLs and paths only gives one target per line
+    When  the user enters "https://example.com/a" and an existing path in one entry, then "/next", a pasted text that contains a URL line, then "/done"
+    Then  three targets are returned: url, path, and one text target holding the whole pasted text, URL line included
 
   @S-intake-004
   Scenario: an empty target list asks again
@@ -137,3 +142,4 @@ Feature: intake
 - 2026-11-10 · +S-intake-016 · decision: none -- user: 按你建議 (phase 1 of the legal gap review): reviewer confidentiality and embargoes; the question comes before the content analysis because that analysis already sends the text to a model
 - 2026-11-10 · ~S-intake-016 · decision: none -- security lens: recheck reused an old run's intake and sent a revised manuscript on without the question; the permission is now recorded
 - 2026-11-10 · ~S-intake-016 · decision: none -- review (astra): --target without --yes skipped the question; a recheck's revised text may differ in status from its parent
+- 2026-12-07 · ~S-intake-001..003 +S-intake-017 targets are entered an article at a time: /next closes one, /done ends; two empty lines no longer end (an article has empty lines), an entry of URLs and paths only still splits by line; Ctrl-D with nothing entered still ends the intake (user: 同樣的問題也修給 ant-peer-review-skill) · decision: none -- follows S-menus-015..017

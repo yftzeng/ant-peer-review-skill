@@ -4,17 +4,19 @@ All prompts go through an IO object so tests can script the answers.
 """
 from __future__ import annotations
 
+import contextlib
 import os
 import re
 import shutil
 import sys
 import unicodedata
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Callable, Protocol, Sequence
 
 from .i18n import T
 
 END_TOKENS = {"/done"}
+NEXT_TOKENS = {"/next"}
 
 
 # ---- styling: symbols always, ANSI colour only on a real terminal ------------
@@ -120,6 +122,44 @@ class ConsoleIO:
     def read_key(self) -> str:
         return read_key_windows() if sys.platform == "win32" else read_key_posix()
 
+    # ---- the content editor (S-menus-015..018) ----
+    _pushback: bytes = b""
+
+    def rows(self) -> int:
+        return shutil.get_terminal_size((80, 24)).lines
+
+    @contextlib.contextmanager
+    def edit_session(self):
+        """cbreak for the whole article, so no byte of a paste is echoed between two keys,
+        and bracketed paste on, so a pasted "/done" stays text. Both undone on the way out."""
+        if sys.platform == "win32":  # pragma: no cover
+            yield
+            return
+        import termios
+        import tty
+        fd = sys.stdin.fileno()
+        old = termios.tcgetattr(fd)
+        tty.setcbreak(fd, termios.TCSANOW)
+        self.write("\x1b[?2004h")
+        try:
+            yield
+        finally:
+            self.write("\x1b[?2004l")
+            termios.tcsetattr(fd, termios.TCSANOW, old)
+
+    def pending(self) -> bool:
+        if sys.platform == "win32":  # pragma: no cover
+            import msvcrt
+            return msvcrt.kbhit()
+        import select
+        return bool(self._pushback) or bool(select.select([sys.stdin.fileno()], [], [], 0)[0])
+
+    def read_edit_key(self) -> str:
+        if sys.platform == "win32":  # pragma: no cover
+            return read_edit_key_windows()
+        return read_edit_key_posix(self)
+
+
 
 _ESC_SEQ = {"[A": "up", "[B": "down", "OA": "up", "OB": "down", "[C": "right", "[D": "left"}
 
@@ -153,6 +193,84 @@ def read_key_posix() -> str:
         return ch.decode("utf-8", "replace")
     finally:
         termios.tcsetattr(fd, termios.TCSANOW, old)
+
+
+_EDIT_SEQ = {"[A": "up", "[B": "down", "[C": "right", "[D": "left",
+             "OA": "up", "OB": "down", "OC": "right", "OD": "left",
+             "[H": "home", "[F": "end", "OH": "home", "OF": "end", "[1~": "home", "[4~": "end",
+             "[7~": "home", "[8~": "end", "[3~": "delete",
+             "[200~": "paste_start", "[201~": "paste_end"}
+
+
+def read_edit_key_posix(io) -> str:
+    """One key of the content editor, read inside io.edit_session() (cbreak already on)."""
+    import select
+    fd = sys.stdin.fileno()
+
+    def byte(timeout=None) -> bytes:
+        if io._pushback:
+            b, io._pushback = io._pushback[:1], io._pushback[1:]
+            return b
+        if timeout is not None and not select.select([fd], [], [], timeout)[0]:
+            return b""
+        b = os.read(fd, 1)
+        if not b:
+            raise EOFError
+        return b
+
+    ch = byte()
+    if ch == b"\x1b":
+        lead = byte(0.05)
+        if not lead:
+            return "esc"
+        if lead not in (b"[", b"O"):
+            return "other"                      # Alt+key
+        seq = lead
+        while len(seq) < 8:
+            c = byte(0.05)
+            if not c:
+                break
+            seq += c
+            if len(seq) > 1 and 0x40 <= c[0] <= 0x7E:
+                break
+        return _EDIT_SEQ.get(seq.decode("ascii", "replace"), "other")
+    if ch == b"\r":
+        nxt = byte(0)
+        if nxt and nxt != b"\n":
+            io._pushback = nxt + io._pushback
+        return "enter"
+    if ch == b"\n":
+        return "enter"
+    if ch in (b"\x7f", b"\x08"):
+        return "backspace"
+    if ch == b"\x04":
+        raise EOFError
+    if ch == b"\x01":
+        return "home"
+    if ch == b"\x05":
+        return "end"
+    if ch == b"\t":
+        return "\t"
+    if ch[0] < 0x20:
+        return "other"
+    if ch[0] >= 0xC0:                           # the rest of a UTF-8 character
+        need = 1 if ch[0] < 0xE0 else 2 if ch[0] < 0xF0 else 3
+        for _ in range(need):
+            ch += byte()
+    return clean_input(ch.decode("utf-8", "surrogateescape"))
+
+
+def read_edit_key_windows() -> str:  # pragma: no cover - no Windows CI here
+    import msvcrt
+    ch = msvcrt.getwch()
+    if ch in ("\x00", "\xe0"):
+        return {"H": "up", "P": "down", "K": "left", "M": "right", "G": "home", "O": "end",
+                "S": "delete"}.get(msvcrt.getwch(), "other")
+    if ch == "\x03":
+        raise KeyboardInterrupt
+    if ch == "\x1a":
+        raise EOFError
+    return {"\r": "enter", "\n": "enter", "\x08": "backspace", "\x1b": "esc"}.get(ch, ch)
 
 
 def read_key_windows() -> str:  # pragma: no cover - no Windows CI here
@@ -559,6 +677,215 @@ def collect_lines(io: IO, t: T, prompt: str, on_entry: Callable[[str], str | Non
         entries.append(s)
         io.say(ack)
     return entries
+
+
+# ---- the content editor: one "›" per article (S-menus-015..018) -------------
+@dataclass
+class ArticleBuffer:
+    """The article being entered: its lines and the cursor (row, column in characters)."""
+    lines: list = field(default_factory=lambda: [""])
+    row: int = 0
+    col: int = 0
+    goal: int | None = None   # the display column Up/Down aim for, kept across short lines
+
+    def text(self) -> str:
+        return "\n".join(self.lines)
+
+    def insert(self, s: str) -> None:
+        for i, part in enumerate(s.replace("\t", "    ").split("\n")):
+            if i:
+                self.newline()
+            line = self.lines[self.row]
+            self.lines[self.row] = line[:self.col] + part + line[self.col:]
+            self.col += len(part)
+
+    def newline(self) -> None:
+        line = self.lines[self.row]
+        self.lines[self.row:self.row + 1] = [line[:self.col], line[self.col:]]
+        self.row, self.col = self.row + 1, 0
+
+    def _to_row(self, row: int) -> None:
+        """Up/Down keep the display column, so CJK and Latin lines line up as seen."""
+        if self.goal is None:
+            self.goal = disp_width(self.lines[self.row][:self.col])
+        line, col = self.lines[row], 0
+        while col < len(line) and disp_width(line[:col + 1]) <= self.goal:
+            col += 1
+        self.row, self.col = row, col
+
+    def key(self, k: str) -> None:
+        line, last = self.lines[self.row], len(self.lines) - 1
+        if k not in ("up", "down"):
+            self.goal = None
+        if k == "left":
+            if self.col:
+                self.col -= 1
+            elif self.row:
+                self.row -= 1
+                self.col = len(self.lines[self.row])
+        elif k == "right":
+            if self.col < len(line):
+                self.col += 1
+            elif self.row < last:
+                self.row, self.col = self.row + 1, 0
+        elif k == "up" and self.row:
+            self._to_row(self.row - 1)
+        elif k == "down" and self.row < last:
+            self._to_row(self.row + 1)
+        elif k == "home":
+            self.col = 0
+        elif k == "end":
+            self.col = len(line)
+        elif k == "backspace":
+            if self.col:
+                self.lines[self.row] = line[:self.col - 1] + line[self.col:]
+                self.col -= 1
+            elif self.row:
+                self.row -= 1
+                self.col = len(self.lines[self.row])
+                self.lines[self.row:self.row + 2] = [self.lines[self.row] + line]
+        elif k == "delete":
+            if self.col < len(line):
+                self.lines[self.row] = line[:self.col] + line[self.col + 1:]
+            elif self.row < last:
+                self.lines[self.row:self.row + 2] = [line + self.lines[self.row + 1]]
+        elif k == "enter":
+            self.newline()
+        elif len(k) == 1 and (k == "\t" or k.isprintable()):
+            self.insert(k)
+
+
+def _wrap(s: str, width: int) -> list[str]:
+    """Cut a line into pieces of at most width display columns (an empty line is one piece)."""
+    out, cur, w = [], "", 0
+    for ch in s:
+        cw = disp_width(ch)
+        if w + cw > width and cur:
+            out.append(cur)
+            cur, w = "", 0
+        cur += ch
+        w += cw
+    return out + [cur]
+
+
+def _mark(i: int) -> str:
+    return _c("36", "› ") if i == 0 else "  "
+
+
+def render_article(buf: ArticleBuffer, width: int, height: int) -> tuple[list[str], int, int]:
+    """The article as screen rows (only its first row carries "›", N-menus-002), cut to the
+    terminal and scrolled to keep the cursor in view; with the cursor's row and column."""
+    avail = max(4, width - 2)
+    rows: list[str] = []
+    cur_row = cur_col = 0
+    for i, line in enumerate(buf.lines):
+        pieces = _wrap(line, avail)
+        if i == buf.row:
+            before, j = buf.col, 0
+            while j < len(pieces) - 1 and before >= len(pieces[j]):
+                before -= len(pieces[j])
+                j += 1
+            cur_row, cur_col = len(rows) + j, 2 + disp_width(pieces[j][:before])
+        rows += [(_mark(i) if k == 0 else "  ") + p for k, p in enumerate(pieces)]
+    room = max(3, height - 2)
+    if len(rows) > room:
+        top = min(max(0, cur_row - room // 2), len(rows) - room)
+        rows, cur_row = rows[top:top + room], cur_row - top
+    return rows, cur_row, cur_col
+
+
+def _trim_blank_ends(lines: list[str]) -> str:
+    lines = [x.rstrip() for x in lines]
+    while lines and not lines[0].strip():
+        lines.pop(0)
+    while lines and not lines[-1].strip():
+        lines.pop()
+    return "\n".join(lines)
+
+
+def edit_article(io, t: T) -> tuple[str, str]:
+    """Edit one article in place until "/next" or "/done" on a line of its own (or Ctrl-D).
+    Returns (text, "next" | "done" | "eof"); the article is then left on screen under one "›"."""
+    buf, pasting, above = ArticleBuffer(), False, 0
+    hint = t("ui.editor_keys")
+
+    def draw() -> None:
+        nonlocal above
+        width = max(20, io.columns() - 1)
+        rows, cr, cc = render_article(buf, width, getattr(io, "rows", lambda: 24)() - 1)
+        io.write("\r" + (f"\x1b[{above}A" if above else "") + "\x1b[J"
+                 + "\r\n".join(rows + [_c("2", cut(hint, width))])
+                 + f"\x1b[{len(rows) - cr}A\r" + (f"\x1b[{cc}C" if cc else ""))
+        above = cr
+
+    def erase() -> None:
+        nonlocal above
+        io.write("\r" + (f"\x1b[{above}A" if above else "") + "\x1b[J")
+        above = 0
+
+    session = getattr(io, "edit_session", None)
+    with (session() if session else contextlib.nullcontext()):
+        draw()
+        action = "eof"
+        while True:
+            try:
+                k = io.read_edit_key()
+            except EOFError:
+                break
+            except KeyboardInterrupt:
+                erase()
+                raise
+            if k == "paste_start":
+                pasting = True
+            elif k == "paste_end":
+                pasting = False
+            elif k == "enter" and not pasting and \
+                    buf.lines[buf.row].strip() in END_TOKENS | NEXT_TOKENS:
+                action = "done" if buf.lines[buf.row].strip() in END_TOKENS else "next"
+                del buf.lines[buf.row]
+                break
+            elif k not in ("esc", "other"):
+                buf.key(k)
+            if not getattr(io, "pending", lambda: False)():
+                draw()
+        erase()
+    text = _trim_blank_ends(buf.lines)
+    for i, line in enumerate(text.split("\n") if text else []):
+        io.say(_mark(i) + line)
+    return text, action
+
+
+def _plain_article(io) -> tuple[str, str]:
+    """Without a terminal: lines until "/next" or "/done"; only the first gets a "›"."""
+    lines: list[str] = []
+    while True:
+        try:
+            line = io.ask(prompt("").rstrip() + " " if not lines else "  ")
+        except EOFError:
+            return _trim_blank_ends(lines), "eof"
+        s = line.strip()
+        if s in END_TOKENS | NEXT_TOKENS:
+            return _trim_blank_ends(lines), "done" if s in END_TOKENS else "next"
+        if s or lines:
+            lines.append(line)
+
+
+def collect_articles(io, t: T, on_entry: Callable[[str], None] | None = None) -> list[str]:
+    """Articles one by one: "/next" closes one and opens the next, "/done" or Ctrl-D ends.
+    On a terminal each is edited in place with the arrow keys (S-menus-015..017). Ctrl-D with
+    nothing entered raises EOFError: asking again would never end (S-intake-002)."""
+    editor = _menu_capable(io) and hasattr(io, "read_edit_key")
+    out: list[str] = []
+    while True:
+        text, action = edit_article(io, t) if editor else _plain_article(io)
+        if text:
+            out.append(text)
+            if on_entry:
+                on_entry(text)
+        if action == "eof" and not out:
+            raise EOFError
+        if action != "next":
+            return out
 
 
 def is_tty() -> bool:
